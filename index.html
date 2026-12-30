@@ -503,13 +503,40 @@
       if (!imageFile) {
         return 'https://placehold.co/600x400/e2e8f0/475569?text=Tiada+Gambar';
       }
-      if (/^https?:\/\//i.test(imageFile)) {
-        return imageFile;
+      const cleaned = String(imageFile).trim().replace(/^["']|["']$/g, '').replace(/^\.?\//, '');
+      if (/^https?:\/\//i.test(cleaned)) {
+        return cleaned;
       }
       const base = CONFIG.IMAGE_BASE_PATH.endsWith('/')
         ? CONFIG.IMAGE_BASE_PATH
         : CONFIG.IMAGE_BASE_PATH + '/';
-      return encodeURI(base + imageFile);
+      // Elak double "images/images/" jika Column E sudah tulis "images/rr-rezeki.jpg"
+      const normalizedBase = base.replace(/^\.?\//, '');
+      const finalPath = cleaned.toLowerCase().startsWith(normalizedBase.toLowerCase())
+        ? cleaned
+        : normalizedBase + cleaned;
+      return encodeURI(finalPath);
+    }
+
+    function getImageCandidates(pkg) {
+      const primary = buildImageUrl(pkg.imageFile);
+      const raw = String(pkg.imageFile || '').trim().replace(/^["']|["']$/g, '').replace(/^\.?\//, '');
+      const candidates = [primary];
+
+      if (raw && !/^https?:\/\//i.test(raw)) {
+        const base = CONFIG.IMAGE_BASE_PATH.endsWith('/')
+          ? CONFIG.IMAGE_BASE_PATH
+          : CONFIG.IMAGE_BASE_PATH + '/';
+        const stem = raw.replace(/\.(jpe?g|png|webp|gif)$/i, '');
+        ['jpg', 'jpeg', 'png', 'webp'].forEach(ext => {
+          const alt = encodeURI(`${base}${stem}.${ext}`);
+          if (!candidates.includes(alt)) candidates.push(alt);
+        });
+      }
+
+      const fallbackImg = `https://placehold.co/600x400/f1f5f9/64748b?text=${encodeURIComponent(pkg.name)}`;
+      candidates.push(fallbackImg);
+      return candidates;
     }
 
     function renderPackages() {
@@ -521,8 +548,9 @@
 
       grid.innerHTML = packages.map(pkg => {
         const qty = quantities[pkg.id] || 0;
-        const imgUrl = buildImageUrl(pkg.imageFile);
-        const fallbackImg = `https://placehold.co/600x400/f1f5f9/64748b?text=${encodeURIComponent(pkg.name)}`;
+        const candidates = getImageCandidates(pkg);
+        const imgUrl = candidates[0];
+        const candidatesJson = escapeHtml(JSON.stringify(candidates.slice(1)));
 
         return `
           <article class="pkg-card ${qty > 0 ? 'is-selected' : ''} border border-slate-200 rounded-2xl overflow-hidden flex flex-col bg-white">
@@ -530,8 +558,9 @@
               <img
                 src="${imgUrl}"
                 alt="${escapeHtml(pkg.name)}"
+                data-fallbacks="${candidatesJson}"
                 class="w-full h-full object-cover"
-                onerror="this.onerror=null;this.src='${fallbackImg}';"
+                onerror="(function(img){const list=JSON.parse(img.dataset.fallbacks||'[]');if(list.length){img.src=list.shift();img.dataset.fallbacks=JSON.stringify(list);}else{img.onerror=null;}})(this);"
               />
               ${qty > 0 ? `<span class="absolute top-3 right-3 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-600 text-white shadow">Dipilih: ${qty}</span>` : ''}
             </div>
